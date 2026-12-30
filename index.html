@@ -2,7 +2,8 @@
 <html lang="pt-PT"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>As minhas finanças</title>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Finanças">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Finanças">
 <meta name="claude:search" content="Aplicação de finanças pessoais em português para telemóvel. Regista despesas e receitas por categoria, define limites mensais, mostra gráficos por mês e soma saldos de contas bancárias e investimentos.">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap" rel="stylesheet">
 <style>
@@ -34,6 +35,8 @@ dialog{border:1px solid var(--line);border-radius:16px;background:var(--card);co
 .donut{width:190px;aspect-ratio:1;border-radius:50%;margin:4px auto 14px;display:grid;place-items:center}.donut div{width:126px;aspect-ratio:1;border-radius:50%;background:var(--card);display:grid;place-content:center;text-align:center}
 em{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:8px}
 .check{display:flex;gap:10px;align-items:center}.check input{width:20px;height:20px}
+[data-sort]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.drag{background:var(--line);box-shadow:0 4px 14px #0004;transform:scale(1.02)}
+[hidden]{display:none!important}
 #status{margin-top:8px}
 </style></head><body>
 <main>
@@ -79,13 +82,17 @@ const TABS={res:'Resumo',mov:'Movimentos',orc:'Orçamento',con:'Contas'};
 $('month').value=today().slice(0,7);
 const sum=a=>a.reduce((t,m)=>t+m.v,0);
 const inMonth=k=>S.movs.filter(m=>m.d.startsWith(k));
-const bal=c=>c.v+S.movs.reduce((t,m)=>m.a===c.id&&m.k>(c.ts||0)?t+(m.t==='rec'?m.v:-m.v):t,0);
+const efeito=(m,id)=>m.t==='transf'?(m.b===id?m.v:0)-(m.a===id?m.v:0):m.a===id?(m.t==='rec'?m.v:-m.v):0;
+const bal=c=>c.v+S.movs.reduce((t,m)=>m.k>(c.ts||0)?t+efeito(m,c.id):t,0);
+const contas=()=>{const o=cfg().ordC||[],i=c=>o.includes(c.id)?o.indexOf(c.id):o.length;return [...S.contas].sort((a,b)=>i(a)-i(b))};
+const nomeConta=id=>conta(id)?.n||'conta apagada';
 const total=a=>a.reduce((t,c)=>t+bal(c),0);
 const conta=id=>S.contas.find(c=>c.id===id);
 const spent=(list,c)=>sum(list.filter(m=>m.t==='desp'&&m.c===c));
 
 function catNames(list){const n=cfg().desp.map(c=>c.n);list.forEach(m=>{if(m.t==='desp'&&!n.includes(m.c))n.push(m.c)});return n}
-function movRow(m){return `<button class="tap" data-mov="${esc(m.id)}"><span>${esc(m.c)}<br><span class="mut">${m.d.split('-').reverse().join('/')}${conta(m.a)?' · '+esc(conta(m.a).n):''}${m.n?' · '+esc(m.n):''}</span></span><span class="num ${m.t==='rec'?'good':''}">${m.t==='rec'?'+':'−'}${fmt(m.v)}</span></button>`}
+function movRow(m){if(m.t==='transf')return `<button class="tap" data-mov="${esc(m.id)}"><span>Transferência<br><span class="mut">${m.d.split('-').reverse().join('/')} · ${esc(nomeConta(m.a))} → ${esc(nomeConta(m.b))}${m.n?' · '+esc(m.n):''}</span></span><span class="num">⇄ ${fmt(m.v)}</span></button>`;
+ return `<button class="tap" data-mov="${esc(m.id)}"><span>${esc(m.c)}<br><span class="mut">${m.d.split('-').reverse().join('/')}${conta(m.a)?' · '+esc(conta(m.a).n):''}${m.n?' · '+esc(m.n):''}</span></span><span class="num ${m.t==='rec'?'good':''}">${m.t==='rec'?'+':'−'}${fmt(m.v)}</span></button>`}
 
 const COR=['#1f8a76','#e0793a','#5b7bd5','#c4527f','#d3a622','#8a63c7','#5a9e3f','#8c8c8c'];
 function donut(cats,d){const l=cats.length>8?[...cats.slice(0,7),['Restantes categorias',cats.slice(7).reduce((t,x)=>t+x[1],0)]]:cats;
@@ -104,10 +111,10 @@ res(){const k=$('month').value,l=inMonth(k),r=sum(l.filter(m=>m.t==='rec')),d=su
 mov(){const l=inMonth($('month').value).sort((a,b)=>b.d.localeCompare(a.d));
  return `<div class="card">${l.length?l.map(movRow).join(''):'<div class="mut">Sem movimentos neste mês.</div>'}</div>${base?.dl&&S.movs.length?'<p><button data-act="csv">Guardar cópia (CSV)</button></p>':''}`},
 orc(){const l=inMonth($('month').value);
- return `<div class="card"><div class="mut">Toca numa categoria para definir o limite mensal.</div>${catNames(l).map(n=>{const c=cfg().desp.find(x=>x.n===n),lim=c?.l||0,v=spent(l,n),p=lim?v/lim:0,cl=p>1?'bad':p>=.8?'warn':'';
- return `<button class="tap" data-cat="${esc(n)}" style="display:block"><span class="row"><span>${esc(n)}</span><span class="num ${cl}">${fmt(v)}${lim?' de '+fmt(lim):''}</span></span>${lim?`<div class="bar"><i class="${cl}" style="width:${Math.min(100,p*100)}%"></i></div><span class="mut ${cl}">${p>1?'Passaste '+fmt(v-lim):'Restam '+fmt(lim-v)}</span>`:'<span class="mut">Sem limite</span>'}</button>`}).join('')}</div><p><button data-act="newcat">+ Nova categoria</button></p>`},
-con(){const g=(t,n)=>{const a=S.contas.filter(c=>c.t===t);return `<div class="card"><div class="row"><h2>${n}</h2><b class="num">${fmt(total(a))}</b></div>${a.length?a.map(c=>`<button class="tap" data-conta="${esc(c.id)}"><span>${esc(c.n)}${cfg().def===c.id?' <span class="mut good">· predefinida</span>':''}<br><span class="mut">Saldo acertado a ${c.d.split('-').reverse().join('/')}</span></span><span class="num">${fmt(bal(c))}</span></button>`).join(''):'<div class="mut">Ainda não adicionaste nenhuma.</div>'}</div>`};
- return `<div class="card"><div class="mut">Património total</div><div class="big">${fmt(total(S.contas))}</div><div class="mut">Os saldos acompanham os movimentos ligados a cada conta. Toca numa conta para acertar o saldo ou torná-la predefinida. Não escrevas IBAN nem números de cartão.</div></div>${g('banco','Contas bancárias')}${g('inv','Investimentos')}<p><button data-act="newconta">+ Conta ou investimento</button></p>
+ return `<div class="card"><div class="mut">Toca numa categoria para definir o limite. Mantém premida e arrasta para mudar a ordem.</div>${catNames(l).map(n=>{const c=cfg().desp.find(x=>x.n===n),lim=c?.l||0,v=spent(l,n),p=lim?v/lim:0,cl=p>1?'bad':p>=.8?'warn':'';
+ return `<button class="tap" data-sort="cat" data-cat="${esc(n)}" style="display:block"><span class="row"><span>${esc(n)}</span><span class="num ${cl}">${fmt(v)}${lim?' de '+fmt(lim):''}</span></span>${lim?`<div class="bar"><i class="${cl}" style="width:${Math.min(100,p*100)}%"></i></div><span class="mut ${cl}">${p>1?'Passaste '+fmt(v-lim):'Restam '+fmt(lim-v)}</span>`:'<span class="mut">Sem limite</span>'}</button>`}).join('')}</div><p><button data-act="newcat">+ Nova categoria</button></p>`},
+con(){const g=(t,n)=>{const a=contas().filter(c=>c.t===t);return `<div class="card"><div class="row"><h2>${n}</h2><b class="num">${fmt(total(a))}</b></div>${a.length?a.map(c=>`<button class="tap" data-sort="conta" data-conta="${esc(c.id)}"><span>${esc(c.n)}${cfg().def===c.id?' <span class="mut good">· predefinida</span>':''}<br><span class="mut">Saldo acertado a ${c.d.split('-').reverse().join('/')}</span></span><span class="num">${fmt(bal(c))}</span></button>`).join(''):'<div class="mut">Ainda não adicionaste nenhuma.</div>'}</div>`};
+ return `<div class="card"><div class="mut">Património total</div><div class="big">${fmt(total(S.contas))}</div><div class="mut">Os saldos acompanham os movimentos ligados a cada conta. Toca numa conta para acertar o saldo ou torná-la predefinida. Mantém premida e arrasta para mudar a ordem. Não escrevas IBAN nem números de cartão.</div></div>${g('banco','Contas bancárias')}${g('inv','Investimentos')}<p><button data-act="newconta">+ Conta ou investimento</button></p>
  <div class="card"><h2>Cópia de segurança</h2><div class="mut">Os dados ficam só neste telemóvel. Guarda uma cópia de vez em quando.</div><p><button data-act="backup">Guardar cópia</button></p><label>Repor uma cópia (substitui os dados atuais)<input type="file" id="restore" accept=".json,application/json"></label></div>`}
 };
 function render(){$('title').textContent=TABS[tab];$('month').hidden=tab==='con';$('add').hidden=tab==='con';
@@ -125,16 +132,19 @@ const opts=(a,s)=>a.map(x=>`<option ${x===s?'selected':''}>${esc(x)}</option>`).
 
 function movForm(m){const names=t=>{const a=t==='rec'?cfg().rec:cfg().desp.map(c=>c.n);return m&&m.t===t&&!a.includes(m.c)?[...a,m.c]:a};
  const t=m?.t||'desp';
- open(m?'Editar movimento':'Novo movimento',`<label>Tipo<select id="ft"><option value="desp">Despesa</option><option value="rec" ${t==='rec'?'selected':''}>Receita</option></select></label>
+ open(m?'Editar movimento':'Novo movimento',`<label>Tipo<select id="ft"><option value="desp">Despesa</option><option value="rec" ${t==='rec'?'selected':''}>Receita</option><option value="transf" ${t==='transf'?'selected':''}>Transferência entre contas</option></select></label>
  <label>Valor (€)<input id="fv" inputmode="decimal" placeholder="0.00" value="${m?num(m.v):''}"></label>
- <label>Categoria<select id="fc">${opts(names(t),m?.c)}</select></label>
- <label><span id="fal">${t==='rec'?'Entra na conta':'Sai da conta'}</span><select id="fa"><option value="">Nenhuma (não altera saldos)</option>${S.contas.map(c=>`<option value="${esc(c.id)}" ${(m?m.a:cfg().def)===c.id?'selected':''}>${esc(c.n)}</option>`).join('')}</select></label>
+ <label id="lc" ${t==='transf'?'hidden':''}>Categoria<select id="fc">${opts(names(t),m?.c)}</select></label>
+ <label><span id="fal">${t==='rec'?'Entra na conta':'Sai da conta'}</span><select id="fa"><option value="">Nenhuma (não altera saldos)</option>${contas().map(c=>`<option value="${esc(c.id)}" ${(m?m.a:cfg().def)===c.id?'selected':''}>${esc(c.n)}</option>`).join('')}</select></label>
+ <label id="lb" ${t==='transf'?'':'hidden'}>Para a conta<select id="fb"><option value="">Escolhe…</option>${contas().map(c=>`<option value="${esc(c.id)}" ${m?.b===c.id?'selected':''}>${esc(c.n)}</option>`).join('')}</select></label>
  <label>Data<input type="date" id="fd" value="${m?.d||today()}"></label>
  <label>Nota (opcional)<input id="fn" maxlength="80" value="${esc(m?.n||'')}"></label>`,
  ()=>{const v=parse($('fv').value);if(!(v>0))return'Escreve um valor, por exemplo 12.50.';if(!$('fd').value)return'Escolhe a data.';
-  const data={t:$('ft').value,v,c:$('fc').value,d:$('fd').value,n:$('fn').value.trim(),a:$('fa').value};data.k=m&&m.k&&(m.a||'')===data.a?m.k:Date.now();$('month').value=data.d.slice(0,7);
+  const data={t:$('ft').value,v,c:$('fc').value,d:$('fd').value,n:$('fn').value.trim(),a:$('fa').value};
+  if(data.t==='transf'){data.c='';data.b=$('fb').value;if(!data.a||!data.b)return'Escolhe a conta de saída e a de destino.';if(data.a===data.b)return'As duas contas têm de ser diferentes.'}
+  data.k=m&&m.k&&(m.a||'')===data.a&&(m.b||'')===(data.b||'')?m.k:Date.now();$('month').value=data.d.slice(0,7);
   return (m?base.movs.doc(m.id):base.movs.doc()).set(data)},m&&(()=>base.movs.doc(m.id).delete()));
- $('ft').onchange=()=>{$('fc').innerHTML=opts(names($('ft').value));$('fal').textContent=$('ft').value==='rec'?'Entra na conta':'Sai da conta'}}
+ $('ft').onchange=()=>{const t=$('ft').value;$('fc').innerHTML=opts(names(t));$('fal').textContent=t==='rec'?'Entra na conta':'Sai da conta';$('lc').hidden=t==='transf';$('lb').hidden=t!=='transf'}}
 function contaForm(c){open(c?'Atualizar saldo':'Nova conta',`<label>Nome<input id="fn" maxlength="40" placeholder="Ex.: Conta à ordem" value="${esc(c?.n||'')}"></label>
  <label>Tipo<select id="ft"><option value="banco">Conta bancária</option><option value="inv" ${c?.t==='inv'?'selected':''}>Investimento</option></select></label>
  <label>Saldo atual (€)<input id="fv" inputmode="decimal" value="${c?num(bal(c)):''}"></label>
@@ -150,9 +160,25 @@ function catForm(name){const c=cfg().desp.find(x=>x.n===name);
   const desp=cfg().desp.filter(x=>x.n!==n);const i=cfg().desp.findIndex(x=>x.n===n);desp.splice(i<0?desp.length:i,0,{n,l});
   return base.cfg.set({...cfg(),desp})},c&&(()=>base.cfg.set({...cfg(),desp:cfg().desp.filter(x=>x.n!==name)})))}
 async function csv(){const q=s=>'"'+String(s).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
- const rows=[['Data','Tipo','Categoria','Valor','Nota','Conta'],...[...S.movs].sort((a,b)=>a.d.localeCompare(b.d)).map(m=>[m.d,m.t==='rec'?'Receita':'Despesa',m.c,num(m.v),m.n||'',conta(m.a)?.n||''])];
+ const rows=[['Data','Tipo','Categoria','Valor','Nota','Conta'],...[...S.movs].sort((a,b)=>a.d.localeCompare(b.d)).map(m=>[m.d,m.t==='rec'?'Receita':m.t==='transf'?'Transferência':'Despesa',m.c,num(m.v),m.n||'',m.t==='transf'?nomeConta(m.a)+' → '+nomeConta(m.b):conta(m.a)?.n||''])];
  try{await base.dl.save({filename:'movimentos.csv',data:'\ufeff'+rows.map(r=>r.map(q).join(';')).join('\n')})}catch(e){}}
 
+// manter premido e arrastar para reordenar
+let drag=null,espera=null,inicio=0,arrastou=false;
+document.addEventListener('touchstart',e=>{arrastou=false;clearTimeout(espera);const el=e.target.closest('[data-sort]');if(!el||!base||e.touches.length>1)return;
+ inicio=e.touches[0].clientY;espera=setTimeout(()=>{drag=el;arrastou=true;el.classList.add('drag');navigator.vibrate&&navigator.vibrate(20)},400)},{passive:true});
+document.addEventListener('touchmove',e=>{const y=e.touches[0].clientY;if(!drag){if(Math.abs(y-inicio)>8)clearTimeout(espera);return}
+ e.preventDefault();const meio=x=>{const b=x.getBoundingClientRect();return b.top+b.height/2},igual=x=>x&&x.dataset.sort===drag.dataset.sort;
+ let x;while(igual(x=drag.previousElementSibling)&&y<meio(x))drag.after(x);while(igual(x=drag.nextElementSibling)&&y>meio(x))drag.before(x);
+ if(y<90)scrollBy(0,-12);else if(y>innerHeight-150)scrollBy(0,12)},{passive:false});
+function largar(){clearTimeout(espera);if(!drag)return;const el=drag,tipo=el.dataset.sort;drag=null;el.classList.remove('drag');
+ const lista=[...el.parentElement.querySelectorAll('[data-sort]')];let novo;
+ if(tipo==='cat'){const n=lista.map(x=>x.dataset.cat),d=cfg().desp;novo={...cfg(),desp:[...n.map(k=>d.find(c=>c.n===k)).filter(Boolean),...d.filter(c=>!n.includes(c.n))]}}
+ else{const ids=lista.map(x=>x.dataset.conta),todos=contas().map(c=>c.id);let i=0;novo={...cfg(),ordC:todos.map(id=>ids.includes(id)?ids[i++]:id)}}
+ base.cfg.set(novo).catch(()=>{$('status').textContent='Não foi possível guardar a ordem.'})}
+document.addEventListener('touchend',largar);document.addEventListener('touchcancel',largar);
+document.addEventListener('contextmenu',e=>{if(e.target.closest('[data-sort]'))e.preventDefault()});
+document.addEventListener('click',e=>{if(arrastou&&e.target.closest('[data-sort]')){arrastou=false;e.preventDefault();e.stopImmediatePropagation()}},true);
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if(d.tab){tab=d.tab;render();scrollTo(0,0)}
  else if(!base)return;
